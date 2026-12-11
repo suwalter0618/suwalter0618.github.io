@@ -2,7 +2,7 @@
 import { MAX_TOTAL, MIN_TOTAL } from './game.js';
 
 export const STORAGE_KEY = 'zhuyinDrop.v1';
-export const DEFAULT_WORDS = 'ㄋㄧˇ ㄏㄠˇ, ㄏㄨㄛˇ ㄔㄜ, 蘋果=ㄆㄧㄥˊ ㄍㄨㄛˇ, ㄒㄧㄠˇ ㄇㄠ';
+export const DEFAULT_WORDS = 'ㄋㄧˇ,ㄏㄠˇ,ㄏㄨㄛˇ,ㄔㄜ,ㄆㄧㄥˊ,ㄍㄨㄛˇ,ㄒㄧㄠˇ,ㄇㄠ',ㄌㄠˇ,ㄕㄨˇ,ㄇㄧㄢˋ,ㄅㄠ;
 export const SPEED_IDS = Object.freeze(['slow', 'medium', 'fast']);
 export const DEFAULT_SETTINGS = Object.freeze({
   speed: 'slow',
