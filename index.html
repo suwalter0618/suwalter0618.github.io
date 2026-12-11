@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="注音方塊雨：看方塊上的詞語，打出注音，讓方塊飛走！">
+  <title>注音方塊雨</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <noscript><p class="noscript">注音方塊雨需要開啟 JavaScript 才能玩。</p></noscript>
+
+  <main id="setup-screen" class="screen setup-screen">
+    <header class="setup-header">
+      <h1>注音方塊雨</h1>
+      <p class="tagline">看方塊上的詞語，打出注音，讓方塊在掉到底之前飛走！</p>
+    </header>
+
+    <section class="card" aria-labelledby="words-label">
+      <label id="words-label" class="field-title" for="words">詞語</label>
+      <textarea id="words" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="words-help"></textarea>
+      <p id="words-help" class="help">
+        詞語之間用逗號（，）、頓號（、）、分號（；）或換行分開。
+        每個詞語可以只寫注音，例如「ㄒㄧㄠˇ ㄇㄠ」；也可以寫「國字=注音」，例如「蘋果=ㄆㄧㄥˊ ㄍㄨㄛˇ」。
+        音節之間的空格可以省略。
+      </p>
+      <label class="switch">
+        <input type="checkbox" id="osk-toggle">
+        <span>用畫面鍵盤輸入</span>
+      </label>
+      <div id="setup-keyboard" class="keyboard setup-keyboard" hidden></div>
+      <ul id="word-errors" class="msg-list msg-errors" aria-live="polite" hidden></ul>
+      <ul id="word-warnings" class="msg-list msg-warnings" aria-live="polite" hidden></ul>
+      <div class="field-title small">預覽</div>
+      <div id="chips" class="chips"></div>
+    </section>
+
+    <section class="card settings" aria-label="設定">
+      <fieldset class="setting">
+        <legend>速度</legend>
+        <div class="segmented">
+          <label><input type="radio" name="speed" value="slow"><span>慢</span></label>
+          <label><input type="radio" name="speed" value="medium"><span>中</span></label>
+          <label><input type="radio" name="speed" value="fast"><span>快</span></label>
+        </div>
+      </fieldset>
+      <div class="setting">
+        <label for="total">方塊總數</label>
+        <div class="total-row">
+          <input type="number" id="total" min="1" max="99" step="1" inputmode="numeric">
+          <span id="total-note" class="note"></span>
+          <button type="button" id="total-auto" class="small-btn">自動</button>
+        </div>
+      </div>
+      <label class="switch setting">
+        <input type="checkbox" id="require-tones">
+        <span>需要輸入聲調</span>
+      </label>
+      <label class="switch setting">
+        <input type="checkbox" id="show-hint">
+        <span>有標籤時顯示注音提示</span>
+      </label>
+      <label class="switch setting">
+        <input type="checkbox" id="sound">
+        <span>音效</span>
+      </label>
+    </section>
+
+    <div class="start-row">
+      <button type="button" id="start" class="primary start-btn">開始</button>
+      <p id="start-note" class="note" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <section id="game-screen" class="screen game-screen" hidden aria-label="遊戲">
+    <header class="hud">
+      <div class="hud-stat"><span class="hud-label">剩餘</span><b id="hud-remaining">0</b></div>
+      <div class="hud-stat"><span class="hud-label">答對</span><b id="hud-correct">0</b></div>
+      <div class="hud-stat"><span class="hud-label">漏掉</span><b id="hud-missed">0</b></div>
+      <button type="button" id="pause-btn" class="hud-btn" aria-pressed="false">暫停</button>
+    </header>
+    <div class="play-area">
+      <div id="board-wrap" class="board-wrap">
+        <div id="board" class="board" role="img" aria-label="方塊區"></div>
+      </div>
+      <div class="controls">
+        <div id="buffer-box" class="buffer-box" data-status="empty">
+          <span class="buffer-label">目前輸入</span>
+          <span id="buffer" class="buffer-text" aria-live="polite"></span>
+          <span id="buffer-hint" class="buffer-hint"></span>
+        </div>
+        <div id="game-keyboard" class="keyboard game-keyboard" aria-label="注音鍵盤"></div>
+      </div>
+    </div>
+
+    <div id="pause-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="overlay-card">
+        <h2 id="pause-title">暫停中</h2>
+        <p class="note">按「繼續」、Esc 或 P 回到遊戲</p>
+        <div class="overlay-actions">
+          <button type="button" id="resume-btn" class="primary">繼續</button>
+          <button type="button" id="pause-setup-btn">回到設定</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="end-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+      <div class="overlay-card">
+        <h2 id="end-title"></h2>
+        <dl class="end-stats">
+          <div><dt>答對</dt><dd id="end-correct">0</dd></div>
+          <div><dt>漏掉</dt><dd id="end-missed">0</dd></div>
+          <div><dt>正確率</dt><dd id="end-accuracy">0%</dd></div>
+        </dl>
+        <div class="overlay-actions">
+          <button type="button" id="again-btn" class="primary">再玩一次</button>
+          <button type="button" id="end-setup-btn">回到設定</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
