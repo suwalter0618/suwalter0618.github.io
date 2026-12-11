@@ -11,14 +11,15 @@ import {
   INITIALS,
   MEDIALS,
   TONE_MARKS,
+  analyzeZhuyin,
   answerVariants,
   checkSyllables,
   compareToAnswer,
   keyAction,
   mapChars,
+  moeStyle,
   normalize,
   normalizeTyped,
-  parseWordList,
   splitSyllables,
   stripTones,
 } from '../src/zhuyin.js';
@@ -262,135 +263,56 @@ describe('音節合理性檢查', () => {
   });
 });
 
-describe('parseWordList', () => {
-  test('預設詞語', () => {
-    const { entries, errors, warnings } = parseWordList(`ㄋㄧ${T3} ㄏㄠ${T3}, ㄏㄨㄛ${T3} ㄔㄜ, 蘋果=ㄆㄧㄥ${T2} ㄍㄨㄛ${T3}, ㄒㄧㄠ${T3} ㄇㄠ`);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(warnings, []);
-    assert.deepEqual(entries.map((e) => [e.label, e.zhuyin, e.key]), [
-      ['', `ㄋㄧ${T3} ㄏㄠ${T3}`, `ㄋㄧ${T3}ㄏㄠ${T3}`],
-      ['', `ㄏㄨㄛ${T3} ㄔㄜ`, `ㄏㄨㄛ${T3}ㄔㄜ`],
-      ['蘋果', `ㄆㄧㄥ${T2} ㄍㄨㄛ${T3}`, `ㄆㄧㄥ${T2}ㄍㄨㄛ${T3}`],
-      ['', `ㄒㄧㄠ${T3} ㄇㄠ`, `ㄒㄧㄠ${T3}ㄇㄠ`],
-    ]);
-    assert.deepEqual(entries[2].syllables, [`ㄆㄧㄥ${T2}`, `ㄍㄨㄛ${T3}`]);
+describe('analyzeZhuyin（指定讀音用）', () => {
+  test('切成標準寫法的音節，替換相似字元', () => {
+    assert.deepEqual(analyzeZhuyin(`ㄏㄤ${T2}`), { syllables: [`ㄏㄤ${T2}`], error: null, warnings: [] });
+    assert.deepEqual(analyzeZhuyin(`ㄧㄣ${T2} ㄏㄤ${T2}`).syllables, [`ㄧㄣ${T2}`, `ㄏㄤ${T2}`]);
+    assert.deepEqual(analyzeZhuyin(`ㄧㄣ${T2}ㄏㄤ${T2}`).syllables, [`ㄧㄣ${T2}`, `ㄏㄤ${T2}`]);
+    assert.deepEqual(analyzeZhuyin('ㄒ一ㄠ\u00B4').syllables, [`ㄒㄧㄠ${T2}`]);
+    assert.deepEqual(analyzeZhuyin(`${T0}ㄉㄜ`).syllables, [`ㄉㄜ${T0}`]);
+    assert.deepEqual(analyzeZhuyin(`ㄉㄜ\u00B7`).syllables, [`ㄉㄜ${T0}`]);
+    assert.deepEqual(analyzeZhuyin(`ㄇㄚ${T1}`).syllables, ['ㄇㄚ']);
   });
 
-  test('所有分隔符號：, ， 、 ; ； 換行', () => {
-    const { entries, errors } = parseWordList('ㄅㄚ,ㄆㄚ，ㄇㄚ、ㄈㄚ;ㄉㄚ；ㄊㄚ\nㄋㄚ\r\nㄌㄚ');
-    assert.deepEqual(errors, []);
-    assert.deepEqual(entries.map((e) => e.key), ['ㄅㄚ', 'ㄆㄚ', 'ㄇㄚ', 'ㄈㄚ', 'ㄉㄚ', 'ㄊㄚ', 'ㄋㄚ', 'ㄌㄚ']);
+  test('不能用的注音：不是注音的字元、沒有注音、只有聲調、聲調前面沒有注音', () => {
+    assert.match(analyzeZhuyin(`ㄍㄡ${T3}x`).error, /不是注音的字元：「x」/);
+    assert.match(analyzeZhuyin('ㄪ').error, /不是注音/);
+    assert.match(analyzeZhuyin('\u200B').error, /沒有注音/);
+    assert.match(analyzeZhuyin('  ').error, /沒有注音/);
+    assert.match(analyzeZhuyin(T3).error, /只有聲調/);
+    assert.match(analyzeZhuyin(`ㄧㄣ${T2} ${T2}`).error, /「ˊ」前面沒有注音/);
+    assert.match(analyzeZhuyin('ㄇㄚ \u0007').error, /U\+0007/);
   });
 
-  test('空的項目忽略', () => {
-    const { entries, errors } = parseWordList(' , ，ㄇㄠ,,\n\n ；');
-    assert.deepEqual(errors, []);
-    assert.equal(entries.length, 1);
-    assert.equal(parseWordList('').entries.length, 0);
-    assert.equal(parseWordList(null).entries.length, 0);
+  test('怪怪的音節只給提醒', () => {
+    const a = analyzeZhuyin('ㄐㄚ');
+    assert.equal(a.error, null);
+    assert.equal(a.warnings.length, 1);
   });
 
-  test('標籤=注音，也接受全形 ＝，標籤前後空白去掉', () => {
-    const { entries, errors } = parseWordList(`  火車 ＝ ㄏㄨㄛ${T3}ㄔㄜ ; 一 = 一`);
-    assert.deepEqual(errors, []);
-    assert.equal(entries[0].label, '火車');
-    assert.equal(entries[0].zhuyin, `ㄏㄨㄛ${T3} ㄔㄜ`);
-    // 標籤保持原樣，只有注音部分的「一」換成 ㄧ
-    assert.equal(entries[1].label, '一');
-    assert.equal(entries[1].key, 'ㄧ');
+  test('一個音節兩個聲調不能用（照正確讀音打永遠打不掉）', () => {
+    for (const [written, shown] of [
+      [`ㄏㄤ${T2}${T4}`, `ㄏㄤ${T2}${T4}`],
+      [`${T0}ㄉㄜ${T2}`, `${T0}ㄉㄜ${T2}`],
+      [`ㄉㄜ${T0}${T2}`, `ㄉㄜ${T0}${T2}`],
+      [`ㄇㄚ${T3}${T4}`, `ㄇㄚ${T3}${T4}`],
+      [`ㄧㄣ${T2} ㄏㄤ${T2}${T4}`, `ㄏㄤ${T2}${T4}`],
+    ]) {
+      const a = analyzeZhuyin(written);
+      assert.deepEqual(a.syllables, [], written);
+      assert.equal(a.error, `「${shown}」有兩個聲調，一個音節只能有一個聲調`, written);
+    }
+    // 一個聲調、輕聲寫在前面或後面、一聲符號：照樣可以
+    for (const ok of [`ㄏㄤ${T2}`, `${T0}ㄉㄜ`, `ㄉㄜ${T0}`, `ㄇㄚ${T1}`, `ㄇㄚ${T1}${T0}ㄇㄚ`]) {
+      assert.equal(analyzeZhuyin(ok).error, null, ok);
+    }
   });
 
-  test('注音部分在正規化後用相似字元也可以', () => {
-    const { entries, errors } = parseWordList(`ㄒ一ㄠ´ ㄇㄠ, ${T0}ㄉㄜ, ㄏㄠ\``);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(entries.map((e) => e.key), [`ㄒㄧㄠ${T2}ㄇㄠ`, `ㄉㄜ${T0}`, `ㄏㄠ${T4}`]);
-  });
-
-  test('錯誤：不是注音的字元、只有國字、沒有注音、只有聲調', () => {
-    const { entries, errors } = parseWordList(`abc, 蘋果, 貓=, ${T3}, 狗=ㄍㄡ${T3}x, ㄇㄠ`);
-    assert.equal(entries.length, 1);
-    assert.deepEqual(errors.map((e) => e.index), [1, 2, 3, 4, 5]);
-    assert.match(errors[0].reason, /不是注音.*「a」「b」「c」/);
-    assert.match(errors[1].reason, /國字=注音/);
-    assert.match(errors[2].reason, /沒有注音/);
-    assert.match(errors[3].reason, /只有聲調/);
-    assert.match(errors[4].reason, /「x」/);
-    assert.doesNotMatch(errors[4].reason, /國字=注音/);
-    assert.match(errors[0].message, /^第 1 個「abc」：/);
-  });
-
-  test('一聲 ˉ 接著 ˙ 的詞語：輕聲放在第二個音節，沒有提醒', () => {
-    const { entries, errors, warnings } = parseWordList(`媽媽=ㄇㄚ${T1}${T0}ㄇㄚ, ㄍㄜ${T1}${T0}ㄍㄜ`);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(warnings, []);
-    assert.deepEqual(entries.map((e) => [e.zhuyin, e.key]), [
-      [`ㄇㄚ ㄇㄚ${T0}`, `ㄇㄚㄇㄚ${T0}`],
-      [`ㄍㄜ ㄍㄜ${T0}`, `ㄍㄜㄍㄜ${T0}`],
-    ]);
-    assert.deepEqual(entries[0].syllables, ['ㄇㄚ', `ㄇㄚ${T0}`]);
-  });
-
-  test('寫反的音節（西瓜=ㄒㄧ ㄍㄚㄨ）給黃色提醒，仍然可以用', () => {
-    const { entries, errors, warnings } = parseWordList(`西瓜=ㄒㄧ ㄍㄚㄨ, 蘋果=ㄆㄧㄥ${T2} ㄍㄛㄨ${T3}, 花=ㄏㄚㄨ`);
-    assert.deepEqual(errors, []);
-    assert.equal(entries.length, 3);
-    assert.deepEqual(warnings.map((w) => w.index), [1, 2, 3]);
-    assert.ok(entries[0].warnings[0].includes('「ㄍㄚ ㄨ」'), entries[0].warnings[0]);
-    assert.ok(entries[1].warnings[0].includes(`「ㄍㄛ ㄨ${T3}」`), entries[1].warnings[0]);
-    // 每個詞只提醒一次（不再另外提醒字數和音節數不一樣）
-    assert.deepEqual(entries.map((e) => e.warnings.length), [1, 1, 1]);
-  });
-
-  test('標籤全是國字時，字數和音節數不一樣：黃色提醒', () => {
-    const { entries, errors } = parseWordList(`雅=ㄧ${T3}ㄚ, 西瓜=ㄒㄧ, 西瓜=ㄒㄧ ㄍㄨㄚ, cat=ㄇㄠ, 小狗2=ㄒㄧㄠ${T3} ㄍㄡ${T3}, 花兒=ㄏㄨㄚㄦ, 一點兒=ㄧ${T4} ㄉㄧㄢ${T3}ㄦ, 爸爸媽媽=ㄅㄚ${T4} ${T0}ㄅㄚ ㄇㄚ ${T0}ㄇㄚ`);
-    assert.deepEqual(errors, []);
-    assert.match(entries[0].warnings[0], /「雅」有 1 個字，注音卻是 2 個音節「ㄧˇ ㄚ」/);
-    assert.match(entries[1].warnings[0], /「西瓜」有 2 個字，注音卻是 1 個音節/);
-    assert.deepEqual(entries.slice(2).map((e) => e.warnings), [[], [], [], [], [], []]);
-  });
-
-  test('媽媽=ㄇㄚ˙ㄇㄚ：照課本寫法當成 ㄇㄚ ㄇㄚ˙，提醒 ˙ 的位置；兩種打法都可以', () => {
-    const { entries, errors, warnings } = parseWordList(`媽媽=ㄇㄚ${T0}ㄇㄚ, 哥哥=ㄍㄜ${T0}ㄍㄜ, ㄇㄚ ${T0}ㄇㄚ`);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(entries.map((e) => e.zhuyin), [`ㄇㄚ ㄇㄚ${T0}`, `ㄍㄜ ㄍㄜ${T0}`, `ㄇㄚ ㄇㄚ${T0}`]);
-    assert.deepEqual(warnings.map((w) => w.index), [1, 2]);
-    assert.match(warnings[0].reason, /「˙」可能屬於前面或後面的音節/);
-    const v = answerVariants(entries[0].syllables);
-    assert.equal(compareToAnswer(`ㄇㄚㄇㄚ${T0}`, v), 'exact');
-    assert.equal(compareToAnswer(`ㄇㄚ${T0}ㄇㄚ`, v), 'exact');
-  });
-
-  test('「=」前面沒有標籤：黃色提醒，仍然可以用（當成只有注音）', () => {
-    const { entries, errors, warnings } = parseWordList(`=ㄋㄧ${T3},   =ㄇㄚ, ＝ㄇㄠ, 貓=ㄇㄠ`);
-    assert.deepEqual(errors, []);
-    assert.equal(entries.length, 4);
-    assert.deepEqual(entries.map((e) => e.label), ['', '', '', '貓']);
-    assert.deepEqual(warnings.map((w) => w.index), [1, 2, 3]);
-    assert.match(warnings[0].reason, /「=」前面沒有標籤/);
-    assert.match(warnings[2].reason, /「＝」前面沒有標籤/);
-    assert.deepEqual(entries[3].warnings, []);
-  });
-
-  test('沒有標籤又超過 6 個音節：提醒字會變小（不擋住）', () => {
-    const seven = `ㄓㄨㄥ ㄏㄨㄚ${T2} ㄖㄣ${T2} ㄇㄧㄣ${T2} ㄍㄨㄥ${T4} ㄏㄜ${T2} ㄍㄨㄛ${T2}`;
-    const six = `ㄓㄨㄥ ㄏㄨㄚ${T2} ㄇㄧㄣ${T2} ㄍㄨㄛ${T2} ㄨㄢ${T4} ㄙㄨㄟ${T4}`;
-    const { entries, errors } = parseWordList(`${seven}, ${six}, 中華人民共和國=${seven}`);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(entries.map((e) => e.warnings), [['注音比較長，方塊上的字會變小'], [], []]);
-  });
-
-  test('注音擴充符號（ㄪ U+312A 之後）不接受', () => {
-    assert.equal(parseWordList('ㄪ').errors.length, 1);
-    assert.equal(parseWordList('ㄭ').errors.length, 1);
-  });
-
-  test('提醒不會擋住：詞語仍然可以用', () => {
-    const { entries, errors, warnings } = parseWordList('ㄅㄆ, ㄇㄠ, ㄇㄠ');
-    assert.deepEqual(errors, []);
-    assert.equal(entries.length, 3);
-    assert.equal(entries[0].warnings.length, 2);
-    assert.match(entries[2].warnings[0], /和第 2 個重複/);
-    assert.equal(warnings.length, 3);
+  test('moeStyle：輕聲移到前面（教育部寫法）', () => {
+    assert.equal(moeStyle(`ㄉㄜ${T0}`), `${T0}ㄉㄜ`);
+    assert.equal(moeStyle(`ㄏㄤ${T2}`), `ㄏㄤ${T2}`);
+    assert.equal(moeStyle(T0), T0);
+    assert.equal(moeStyle(''), '');
   });
 });
 

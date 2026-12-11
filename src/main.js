@@ -300,10 +300,10 @@ function handleInput(def) {
 
 const setup = createSetup({
   els: {
-    words: $('words'),
+    chars: $('chars'),
     chips: $('chips'),
-    errors: $('word-errors'),
-    warnings: $('word-warnings'),
+    errors: $('char-errors'),
+    warnings: $('char-warnings'),
     oskToggle: $('osk-toggle'),
     osk: $('setup-keyboard'),
     speedInputs: Array.from(document.querySelectorAll('input[name="speed"]')),
@@ -315,6 +315,10 @@ const setup = createSetup({
     sound: $('sound'),
     start: $('start'),
     startNote: $('start-note'),
+    sourcesBtn: $('sources-btn'),
+    sourcesPanel: $('sources-panel'),
+    sourcesClose: $('sources-close'),
+    sourcesTitle: $('sources-title'),
   },
   storage: safeStorage(),
   onStart: ({ entries, settings }) => startGame(entries, settings),

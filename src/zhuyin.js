@@ -1,5 +1,5 @@
 /**
- * 注音符號表、大千鍵盤配置、正規化、詞語清單解析與比對工具。
+ * 注音符號表、大千鍵盤配置、正規化、音節檢查與比對工具。
  * 純邏輯模組：不碰 DOM，可以直接用 node:test 測試。
  */
 
@@ -121,6 +121,7 @@ export function keyAction(ev) {
 
 const LOOKALIKES = new Map([
   ['\u4E00', 'ㄧ'], // 國字「一」→ 注音 ㄧ
+  ['\u2F00', 'ㄧ'], // 康熙部首「⼀」（從 PDF 複製的「一」）
   ['\u00B4', TONE2], // ´
   ['\u0301', TONE2], // 組合用尖音符
   ['\u02B9', TONE2], // ʹ
@@ -324,85 +325,45 @@ export function checkSyllables(str) {
 }
 
 // ---------------------------------------------------------------------------
-// 詞語清單
+// 檢查一段注音（設定畫面「字=注音」指定讀音用）
 
-const SEPARATOR_RE = /[,\uFF0C\u3001;\uFF1B\r\n\uFE50\uFE51\uFE54\uFF64]+/u; // , ， 、 ; ； 換行 ﹐ ﹑ ﹔ ､
-const EQUALS_RE = /[=\uFF1D]/u; // = ＝
-const HAN_RE = /\p{Script=Han}/u;
-const ALL_HAN_RE = /^\p{Script=Han}+$/u;
 const VISIBLE_RE = /[\p{L}\p{N}\p{P}\p{S}]/u;
-const LONG_LABEL = 8;
-/** 沒有標籤時，超過這麼多音節就提醒字會變小。 */
-const LONG_ZHUYIN = 6;
 
-function showChar(ch) {
+/** 看得見的字元照原樣顯示，看不見的顯示成 U+XXXX。 */
+export function showChar(ch) {
   return VISIBLE_RE.test(ch) ? ch : `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
 /**
- * 解析詞語清單。
- * 詞語之間用 , ， 、 ; ； 或換行分隔；每個詞語是「注音」或「標籤=注音」（也接受全形 ＝）。
- * 回傳 { entries, errors, warnings }；errors 不為空時不能開始遊戲。
+ * 解析一段注音：替換相似字元（一→ㄧ、聲調替代符號）、切音節。
+ * 回傳 { syllables, error, warnings }：syllables 是標準寫法（輕聲在後）的音節；
+ * error 不是 null 時這段注音不能用（有不是注音的字元、沒有注音、只有聲調、有音節沒有注音、一個音節兩個聲調）；
+ * warnings 是看起來怪怪、但仍然可以用的地方（黃色提醒）。
  */
-export function parseWordList(text) {
-  const items = String(text ?? '')
-    .split(SEPARATOR_RE)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  const entries = [];
-  const errors = [];
-  const warnings = [];
-  const seen = new Map();
+export function analyzeZhuyin(str) {
+  const mapped = mapForSegment(str);
+  const fail = (error) => ({ syllables: [], error, warnings: [] });
+  const bad = [...new Set(Array.from(mapped).filter((ch) => ch !== ' ' && !RANK.has(ch) && !TONE_SET.has(ch)))];
+  if (bad.length) return fail(`有不是注音的字元：${bad.map((ch) => `「${showChar(ch)}」`).join('')}`);
+  const compact = mapped.replace(/ /g, '');
+  if (!compact) return fail('沒有注音');
+  if (!Array.from(compact).some((ch) => RANK.has(ch))) return fail('只有聲調符號，沒有注音');
+  const segs = segment(mapped);
+  const empty = segs.find((s) => !s.other && !s.body);
+  if (empty) return fail(`「${canonical(empty)}」前面沒有注音`);
+  // 一個音節兩個聲調（ㄏㄤˊˋ、˙ㄉㄜˊ）：照這樣比對的話，照正確讀音打永遠打不掉。
+  const doubled = segs.find((s) => s.tones.length + (s.pre ? 1 : 0) > 1);
+  if (doubled) {
+    const written = (doubled.pre ? NEUTRAL_TONE : '') + doubled.body + doubled.tones.join('');
+    return fail(`「${written}」有兩個聲調，一個音節只能有一個聲調`);
+  }
+  return { syllables: segs.map(canonical), error: null, warnings: segmentIssues(segs) };
+}
 
-  items.forEach((raw, i) => {
-    const index = i + 1;
-    const fail = (reason) => errors.push({ index, raw, reason, message: `第 ${index} 個「${raw}」：${reason}` });
-    const eq = raw.search(EQUALS_RE);
-    const label = eq >= 0 ? raw.slice(0, eq).trim().replace(/\s+/gu, ' ') : '';
-    const zhuyinPart = eq >= 0 ? raw.slice(eq + 1) : raw;
-    const mapped = mapForSegment(zhuyinPart);
-
-    const bad = [...new Set(Array.from(mapped).filter((ch) => ch !== ' ' && !RANK.has(ch) && !TONE_SET.has(ch)))];
-    if (bad.length) {
-      let reason = `有不是注音的字元：${bad.map((ch) => `「${showChar(ch)}」`).join('')}`;
-      if (!label && eq < 0 && bad.some((ch) => HAN_RE.test(ch))) {
-        reason += '。要在方塊上顯示國字，請寫成「國字=注音」，例如「蘋果=ㄆㄧㄥˊ ㄍㄨㄛˇ」';
-      }
-      fail(reason);
-      return;
-    }
-    const compact = mapped.replace(/ /g, '');
-    if (!compact) {
-      fail('沒有注音');
-      return;
-    }
-    if (!Array.from(compact).some((ch) => RANK.has(ch))) {
-      fail('只有聲調符號，沒有注音');
-      return;
-    }
-
-    const segs = segment(mapped);
-    const syllables = segs.map(canonical);
-    const key = syllables.join('');
-    const structure = chunkIssues(segs);
-    const entryWarnings = [...segs.flatMap(syllableIssues), ...structure];
-    // 標籤全是國字時，一個字一個音節；數目不一樣通常是注音寫錯了（猜錯分界的已經提醒過，不重複）。
-    const han = label.replace(/\s+/gu, '');
-    if (!structure.length && ALL_HAN_RE.test(han) && Array.from(han).length !== syllables.length) {
-      entryWarnings.push(`「${label}」有 ${Array.from(han).length} 個字，注音卻是 ${syllables.length} 個音節「${syllables.join(' ')}」，請檢查注音`);
-    }
-    if (eq >= 0 && !label) entryWarnings.push(`「${raw[eq]}」前面沒有標籤，方塊上會顯示注音`);
-    if (Array.from(label).length > LONG_LABEL) entryWarnings.push('標籤比較長，方塊上的字會變小');
-    if (!label && syllables.length > LONG_ZHUYIN) entryWarnings.push('注音比較長，方塊上的字會變小');
-    const dupKey = `${label}\u0000${key}`;
-    if (seen.has(dupKey)) entryWarnings.push(`和第 ${seen.get(dupKey)} 個重複`);
-    else seen.set(dupKey, index);
-
-    for (const reason of entryWarnings) warnings.push({ index, raw, reason, message: `第 ${index} 個「${raw}」：${reason}` });
-    entries.push({ index, raw, label, zhuyin: syllables.join(' '), syllables, key, warnings: entryWarnings });
-  });
-
-  return { entries, errors, warnings };
+/** 標準寫法（輕聲在後）換成教育部的寫法（輕聲在前）：'ㄉㄜ˙' → '˙ㄉㄜ'。顯示用。 */
+export function moeStyle(syllable) {
+  const s = String(syllable ?? '');
+  return s.length > 1 && s.endsWith(NEUTRAL_TONE) ? NEUTRAL_TONE + s.slice(0, -1) : s;
 }
 
 // ---------------------------------------------------------------------------

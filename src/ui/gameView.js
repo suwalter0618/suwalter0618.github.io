@@ -5,7 +5,7 @@
 const PALETTE_SIZE = 6;
 const FLY_MS = 600;
 const MIN_FONT_PX = 8;
-/** 特別長的內容在 MIN_FONT_PX 還放不下時，再縮到這個大小，絕對不能超出方塊。 */
+/** 方塊很小（例如橫向手機）在 MIN_FONT_PX 還放不下時，再縮到這個大小，絕對不能超出方塊。 */
 const HARD_MIN_FONT_PX = 4;
 /** 棋盤寬高比上限（寬 / 高）：1 代表每格最寬是高的 1.5 倍。 */
 const MAX_BOARD_RATIO = 1;
@@ -18,18 +18,6 @@ const STATUS_HINTS = {
   wrong: '打錯了，按 ⌫ 或「清除」',
 };
 
-function syllableNodes(syllables, className) {
-  const wrap = document.createElement('span');
-  wrap.className = className;
-  syllables.forEach((syl, i) => {
-    if (i > 0) wrap.append(document.createTextNode(' '));
-    const s = document.createElement('span');
-    s.className = 'syl';
-    s.textContent = syl;
-    wrap.append(s);
-  });
-  return wrap;
-}
 
 export function createGameView({ board, wrap, hud, bufferBox, bufferText, bufferHint }) {
   const nodes = new Map();
@@ -59,7 +47,7 @@ export function createGameView({ board, wrap, hud, bufferBox, bufferText, buffer
     // 二分搜尋放得下的最大字級（不小於 floor）。
     const search = (floor) => {
       let lo = floor;
-      let hi = Math.max(floor, Math.floor(Math.min(availH * 0.6, availW * 0.55)));
+      let hi = Math.max(floor, Math.floor(Math.min(availH * 0.8, availW * 0.8)));
       inner.style.fontSize = `${hi}px`;
       if (fits()) return true;
       while (hi - lo > 1) {
@@ -71,15 +59,8 @@ export function createGameView({ board, wrap, hud, bufferBox, bufferText, buffer
       inner.style.fontSize = `${lo}px`;
       return fits();
     };
-    // 標籤預設不換行；太長到最小字級都放不下時才允許換行。
-    text.classList.remove('wrap');
-    let ok = search(MIN_FONT_PX);
-    if (!ok && node.hasLabel) {
-      text.classList.add('wrap');
-      ok = search(MIN_FONT_PX);
-    }
-    // 還是放不下（例如橫向手機上十個音節）：寧可字更小，也不要被切掉。
-    if (!ok) search(HARD_MIN_FONT_PX);
+    // 放不下時寧可字更小，也不要被切掉。
+    if (!search(MIN_FONT_PX)) search(HARD_MIN_FONT_PX);
     node.needsFit = false;
   }
 
@@ -91,20 +72,21 @@ export function createGameView({ board, wrap, hud, bufferBox, bufferText, buffer
     inner.className = 'block-inner';
     const text = document.createElement('div');
     text.className = 'block-text';
-    if (block.label) {
-      const label = document.createElement('span');
-      label.className = 'block-label';
-      label.textContent = block.label;
-      text.append(label);
-      if (showHint) text.append(syllableNodes(block.syllables, 'block-hint'));
-      el.setAttribute('aria-label', block.label);
-    } else {
-      text.append(syllableNodes(block.syllables, 'block-zhuyin'));
-      el.setAttribute('aria-label', block.zhuyin);
+    const char = document.createElement('span');
+    char.className = 'block-char';
+    char.textContent = block.char;
+    text.append(char);
+    // 注音提示：預設讀音，小字放在字的下面。
+    if (showHint) {
+      const hint = document.createElement('span');
+      hint.className = 'block-hint';
+      hint.textContent = block.hint;
+      text.append(hint);
     }
+    el.setAttribute('aria-label', block.char);
     inner.append(text);
     el.append(inner);
-    return { el, inner, text, hasLabel: Boolean(block.label), col: null, y: null, locked: false, match: false, exact: false, needsFit: true };
+    return { el, inner, text, col: null, y: null, locked: false, match: false, exact: false, needsFit: true };
   }
 
   function place(node, col, y) {

@@ -15,10 +15,12 @@ export const GAME_EXTRA_KEYS = Object.freeze([
   { action: 'confirm', label: '確定', hint: '輸入鍵', title: '確定（輸入鍵 Enter）', className: 'key-action key-confirm' },
 ]);
 
-/** 設定畫面最下面一排。 */
+/** 設定畫面最下面一排（指定讀音「字=注音」用）。 */
 export const SETUP_EXTRA_KEYS = Object.freeze([
+  { action: 'insert', text: '=', label: '=', aria: '等號（指定讀音）', sub: '指定', className: 'key-action' },
+  { action: 'insert', text: '/', label: '/', aria: '斜線（另一個讀音）', sub: '另一個', className: 'key-action' },
   { action: 'insert', text: ' ', label: '空格', aria: '空格（分開音節）', className: 'key-action' },
-  { action: 'insert', text: '，', label: '，', aria: '逗號（下一個詞語）', sub: '下一個', className: 'key-action key-next' },
+  { action: 'insert', text: '，', label: '，', aria: '逗號（分開）', sub: '分開', className: 'key-action key-next' },
   { action: 'backspace', label: '⌫', aria: '刪除一個', className: 'key-action' },
 ]);
 
