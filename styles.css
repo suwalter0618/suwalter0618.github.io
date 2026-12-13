@@ -1,0 +1,487 @@
+/* 注音方塊雨：沒有外部字型、沒有外部資源。 */
+:root {
+  --font: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --bg: #eaf6ff;
+  --ink: #1d2a3a;
+  --muted: #5b6b7d;
+  --card: #ffffff;
+  --line: #c9d6e6;
+  --accent: #2f6fd6;
+  --accent-dark: #1d4f9f;
+  --ok: #1f8f4e;
+  --bad: #d62839;
+  --warn-ink: #7a5200;
+  --warn-bg: #fff6dc;
+  --warn-line: #ecc75a;
+  --board-bg: #1f2d4a;
+  --key-h: 44px;
+  --key-gap: 4px;
+  --key-font: 20px;
+  /* 選擇區：按鈕高度、最窄的寬度、間距；直向畫面最多佔多少高度（再多就在選擇區裡捲動）。 */
+  --choice-h: 56px;
+  --choice-min-w: 96px;
+  --choice-gap: 6px;
+  --choices-max-h: 42vh;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.5;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid rgba(47, 111, 214, 0.55); outline-offset: 2px; }
+.noscript { padding: 24px; font-size: 20px; text-align: center; }
+/* 注音（方塊、預覽）：一個音節不拆開，音節之間可以換行。 */
+.syl { display: inline-block; white-space: nowrap; }
+
+/* ------------------------------------------------------------ 設定畫面 */
+.setup-screen {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.setup-header h1 {
+  margin: 4px 0 0;
+  font-size: clamp(30px, 8vw, 44px);
+  letter-spacing: 0.12em;
+  color: var(--accent-dark);
+}
+.tagline { margin: 2px 0 0; color: var(--muted); }
+/* 遊戲（src/main.js）開始以前（body.booting）設定畫面先不顯示：打的字不會存起來。
+   2 秒後還沒開始（例如直接打開 index.html：瀏覽器不從 file:// 載入 ES modules）才顯示 #boot-note 的說明，平常載入時不會閃一下。 */
+.boot-note { display: none; margin: 0; padding: 14px; border-radius: 16px; background: var(--card); font-size: 18px; }
+body.booting .setup-screen > :not(.setup-header):not(.boot-note) { display: none; }
+body.booting .boot-note { display: block; animation: boot-note-late 2s step-end both; }
+@keyframes boot-note-late { from { visibility: hidden; } to { visibility: visible; } }
+.card {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 2px 10px rgba(20, 40, 80, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.field-title { font-weight: 700; font-size: 19px; }
+.field-title.small { font-size: 14px; color: var(--muted); font-weight: 600; }
+#zhuyin, #options {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  font-size: 20px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  background: #fbfdff;
+}
+#options { min-height: 72px; }
+#zhuyin:focus, #options:focus { outline: 3px solid rgba(47, 111, 214, 0.3); border-color: var(--accent); }
+.help { margin: 0; font-size: 14px; color: var(--muted); }
+.switch { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-size: 17px; }
+.switch input { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
+.msg-list { margin: 0; padding: 8px 12px 8px 30px; border-radius: 12px; font-size: 15px; }
+.msg-list li { overflow-wrap: anywhere; }
+.msg-list li + li { margin-top: 4px; }
+.msg-errors { color: var(--bad); background: #fdecee; border: 1px solid #f3aab4; }
+.msg-warnings { color: var(--warn-ink); background: var(--warn-bg); border: 1px solid var(--warn-line); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 10px 4px 12px;
+  border-radius: 12px;
+  background: #e8f1ff;
+  border: 2px solid #b9d3fb;
+  line-height: 1.3;
+}
+.chip-char { min-width: 0; font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+.chip-zhuyin { min-width: 0; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.chip-arrow { flex: 0 0 auto; color: var(--muted); }
+/* 注音和答案放不下一行時，答案換到下一行（答案的國字不會被擠成兩半）。 */
+.chip-group { flex-wrap: wrap; }
+.chip-answers { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.answer { display: inline-flex; align-items: center; gap: 4px; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.chip-readings { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+/* 很長的讀音（好幾個音節）在音節之間（.syl）換行，不會把設定畫面撐寬。 */
+.reading { min-width: 0; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
+.chip-note { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--accent-dark); background: #fff; border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+/* 選項的國字和讀音放不下一行時，讀音換到下一行（國字不會被擠成兩半）。 */
+.chip-option { flex-wrap: wrap; background: #eef9ec; border-color: #a9dca0; }
+.chip-distractor { background: #f3f5f8; border-color: var(--line); border-style: dashed; }
+.chip-distractor .chip-char { color: var(--muted); }
+.note-distractor { color: var(--muted); }
+.chip-auto { border-style: dashed; border-color: var(--accent); }
+.chip-missing { background: #fdecee; border-color: var(--bad); color: var(--bad); }
+
+.settings { gap: 4px; }
+.setting { margin: 0; padding: 0; border: 0; min-width: 0; }
+fieldset.setting legend { font-weight: 700; font-size: 17px; padding: 0; margin-bottom: 6px; }
+.setting > label[for] { font-weight: 700; font-size: 17px; }
+.range-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+#fall-time { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#fall-time-value { flex: 0 0 auto; min-width: 4.5em; text-align: right; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.segmented { display: inline-flex; border: 2px solid var(--accent); border-radius: 12px; overflow: hidden; }
+.segmented label { position: relative; }
+.segmented label + label { border-left: 2px solid var(--accent); }
+.segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segmented span { display: flex; align-items: center; justify-content: center; min-width: 68px; min-height: 44px; padding: 6px 16px; font-size: 19px; }
+.segmented input:checked + span { background: var(--accent); color: #fff; font-weight: 700; }
+.segmented input:focus-visible + span { outline: 3px solid rgba(47, 111, 214, 0.55); outline-offset: -5px; }
+.total-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; }
+#total { width: 92px; min-height: 44px; font-size: 19px; padding: 6px 10px; border-radius: 10px; border: 2px solid var(--line); }
+.small-btn { min-height: 44px; padding: 4px 16px; border-radius: 10px; border: 2px solid var(--line); background: #fff; }
+.small-btn:disabled { opacity: 0.45; }
+.note { margin: 0; color: var(--muted); font-size: 14px; }
+.start-row { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sync-note { font-size: 13px; text-align: center; }
+.sync-note[data-status="failed"], .sync-note[data-status="tooLarge"] { color: var(--warn-ink); }
+.primary { background: var(--accent); color: #fff; border: 0; border-radius: 14px; font-weight: 700; }
+.start-btn {
+  width: min(100%, 360px);
+  min-height: 58px;
+  font-size: 26px;
+  letter-spacing: 0.3em;
+  box-shadow: 0 4px 0 var(--accent-dark);
+}
+.start-btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 var(--accent-dark); }
+.start-btn:disabled { background: #a3b5cc; box-shadow: none; }
+.setup-footer { display: flex; justify-content: center; }
+.link-btn { min-height: 44px; padding: 4px 12px; border: 0; background: none; color: var(--accent-dark); font-size: 15px; text-decoration: underline; }
+.sources-panel { font-size: 15px; }
+.sources-panel h2 { margin: 0; }
+.sources-panel p { margin: 0; }
+.sources-panel .url { overflow-wrap: anywhere; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; }
+
+/* ------------------------------------------------------------ 設定畫面的注音鍵盤 */
+.keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--key-gap);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.key-row { display: flex; gap: var(--key-gap); }
+/* 10 個鍵的列左右各縮半個鍵，鍵寬和 11 個鍵的第一列一樣，看起來像實體鍵盤錯開排列。 */
+.key-row-offset { padding-inline: calc((100% + var(--key-gap)) / 22); }
+.key {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--key-h);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 0 #b3c0d3;
+  font-size: var(--key-font);
+  line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.key-main { pointer-events: none; }
+.key-sub { font-size: 10px; line-height: 1; opacity: 0.85; pointer-events: none; }
+.key-tone { background: #ffe6bf; color: #7a3f00; box-shadow: 0 2px 0 #d9a65a; }
+/* 聲調符號的字形位置偏高，留一點上方空間才不會被切掉。 */
+.key-tone .key-main { font-size: 1.3em; font-weight: 700; line-height: 1; padding-top: 0.28em; }
+.key-action { background: #dfe6ef; font-size: 17px; font-weight: 600; }
+.key.pressed, .key:active { transform: translateY(2px); box-shadow: none; filter: brightness(0.9); }
+.key-letter.pressed, .key-letter:active { background: #d6e6ff; }
+.key-row-extra .key { font-size: 17px; }
+.setup-keyboard { margin-top: 2px; }
+
+/* ------------------------------------------------------------ 遊戲畫面 */
+body.in-game { overflow: hidden; overscroll-behavior: none; }
+.game-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(#cde6ff, #eaf6ff 60%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.hud { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+.hud-stat {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  /* 數字太長（例如選錯 100 次以上）放不下一行時，數字換到名稱下面，不會跑到暫停鈕底下。
+     line-height 1：換成兩行也不會比 min-height 高，HUD 和方塊區的高度在遊戲中不會變。 */
+  flex-wrap: wrap;
+  column-gap: 6px;
+  row-gap: 0;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  line-height: 1;
+  white-space: nowrap;
+}
+.hud-label { font-size: 14px; color: var(--muted); }
+.hud-stat b { min-width: 0; }
+.hud-stat b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.hud-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  min-width: 76px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #34495e;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+}
+.hud-btn[aria-pressed="true"] { background: var(--ok); }
+.hud-btn:disabled { opacity: 0.5; }
+
+.play-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
+.board-wrap { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.board {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: var(--board-bg);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 25% calc(100% / 6);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.12);
+}
+/* 選擇區：直向畫面在方塊區下面（最多佔 --choices-max-h，方塊區一定整個看得到）。
+   差一點放不下時 choices.js 把每一列變矮一點（不低於 44px）；還是放不下才在裡面捲動。 */
+.controls { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 760px; margin: 0 auto; }
+.choices {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: var(--choices-max-h);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--choice-min-w)), 1fr));
+  grid-auto-rows: var(--choice-h);
+  gap: var(--choice-gap);
+  padding: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.choice {
+  position: relative;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 2px solid #b9d3fb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 3px 0 #b3c0d3;
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+/* 換行時每一行差不多長（中華民 / 國萬歲）；最後一行還是只剩一個字時（腳踏 / 車、不支援 balance 的瀏覽器）由 fitText 的 noOrphan 縮小字。 */
+.choice-text { display: block; width: 100%; text-align: center; pointer-events: none; text-wrap: balance; }
+/* 桌機上左上角的數字鍵提示：有提示的按鈕左右各留 --key-room，國字放大也不會碰到數字。 */
+.choice { --key-room: 14px; }
+.choice.has-key { padding-inline: var(--key-room); }
+.choice-key {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(var(--key-room) - 5px);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: #8796a8;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  pointer-events: none;
+}
+@media (hover: none), (pointer: coarse) {
+  .choice-key { display: none; }
+  .choice.has-key { padding-inline: 8px; }
+}
+.choice:active { transform: translateY(2px); box-shadow: 0 1px 0 #b3c0d3; }
+.choice.correct { background: var(--ok); border-color: var(--ok); color: #fff; box-shadow: 0 3px 0 #12663a; animation: pop 0.3s ease-out; }
+.choice.wrong { background: #fff0f2; border-color: var(--bad); color: var(--bad); box-shadow: 0 3px 0 #b51f2f; animation: shake 0.35s; }
+.choice.correct .choice-key, .choice.wrong .choice-key { color: inherit; }
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+/* 方塊：寬 25%、高 1/6，transform 的百分比以方塊自己的大小計算，所以 translate(欄×100%, 列×100%)。 */
+.block { position: absolute; left: 0; top: 0; width: 25%; height: calc(100% / 6); padding: 3px; will-change: transform; }
+.block-inner {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--ink);
+  background: #ffd166;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.14);
+  line-height: 1.15;
+}
+.block-text { width: 100%; text-align: center; font-weight: 700; line-height: 1.15; }
+.block.c0 .block-inner { background: #ffd166; }
+.block.c1 .block-inner { background: #92d5ff; }
+.block.c2 .block-inner { background: #b5efa0; }
+.block.c3 .block-inner { background: #ffb3cb; }
+.block.c4 .block-inner { background: #cbbdff; }
+.block.c5 .block-inner { background: #ffc79e; }
+.block.locked .block-inner { background: #8e98a4; color: #39424d; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.2); }
+.block.bump .block-inner { animation: bump 0.25s ease-out; }
+.block.flying { z-index: 2; pointer-events: none; }
+.block.flying .block-inner { animation: fly 0.6s ease-out forwards; }
+@keyframes bump {
+  0% { transform: scaleY(0.86); }
+  100% { transform: none; }
+}
+@keyframes fly {
+  0% { transform: translateY(0) scale(1); opacity: 1; }
+  30% { transform: translateY(-25%) scale(1.12); opacity: 1; }
+  100% { transform: translateY(-240%) scale(0.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .block.flying .block-inner { animation: fade 0.6s linear forwards; }
+  .block.bump .block-inner, .choice.correct, .choice.wrong { animation: none; }
+  @keyframes fade { to { opacity: 0; } }
+}
+
+/* ------------------------------------------------------------ 對話框 */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(18, 28, 48, 0.55);
+}
+.overlay-card {
+  width: min(100%, 400px);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 18px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.overlay-card h2 { margin: 0 0 8px; font-size: 26px; }
+#end-overlay[data-result="win"] h2 { color: var(--ok); }
+#end-overlay[data-result="lose"] h2 { color: var(--bad); }
+.end-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 16px; }
+.end-stats div { min-width: 72px; padding: 8px 10px; border-radius: 12px; background: #f0f5fb; }
+.end-stats dt { font-size: 14px; color: var(--muted); }
+.end-stats dd { margin: 0; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.overlay-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.overlay-actions button { min-height: 48px; min-width: 120px; padding: 8px 18px; font-size: 18px; border-radius: 12px; border: 2px solid var(--line); background: #fff; }
+.overlay-actions .primary { border-color: transparent; background: var(--accent); color: #fff; }
+
+/* 要用哪一份（src/ui/chooser.js）：蓋住整個設定畫面，兩份並排（窄的畫面上下排），選了才關。 */
+.choose-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(18, 28, 48, 0.55);
+}
+.choose-card {
+  width: min(100%, 760px);
+  margin: auto 0;
+  padding: 18px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.choose-card:focus { outline: none; }
+.choose-title { margin: 0; font-size: 22px; line-height: 1.35; }
+.choose-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.choose-version { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 2px solid var(--line); border-radius: 14px; }
+.choose-version-title { margin: 0; font-size: 17px; }
+.choose-list { margin: 0; display: grid; gap: 6px; flex: 1 1 auto; }
+.choose-list dt { font-size: 14px; font-weight: 600; color: var(--muted); }
+.choose-list dd { margin: 0; min-width: 0; }
+.choose-text { max-height: 8.5em; overflow: auto; padding: 6px 8px; border-radius: 8px; background: #f3f6fa; font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.choose-list .choose-diff { background: var(--warn-bg); outline: 2px solid var(--warn-line); }
+.choose-btn { min-height: 48px; padding: 8px 14px; border-radius: 12px; border: 2px solid var(--accent); background: #fff; color: var(--accent-dark); font-size: 18px; font-weight: 700; }
+
+/* ------------------------------------------------------------ 版面調整 */
+/* 橫向畫面：方塊區在左、選擇區在右，方塊區才不會被壓扁；選項很多時在選擇區裡捲動。
+   方塊區分到比較多的寬度：高度不夠時方塊只能變寬，好幾個音節的注音才放得大。 */
+@media (min-aspect-ratio: 5/4) {
+  .play-area { flex-direction: row; align-items: stretch; }
+  .board-wrap { flex: 1 1 58%; }
+  .controls { flex: 1 1 42%; max-width: 760px; justify-content: center; margin: 0; }
+  .choices { --choices-max-h: 100%; }
+}
+@media (max-width: 380px) {
+  :root { --key-gap: 3px; --key-font: 18px; --choice-min-w: 90px; }
+}
+/* 手機直向（320–420 px）：HUD 的格子比較窄，兩位數（剩餘 10、答對 99）也要放得下一行。 */
+@media (max-width: 420px) {
+  .hud { gap: 3px; padding-inline: 4px; }
+  .hud-stat { column-gap: 3px; padding-inline: 3px; }
+  .hud-label { font-size: 13px; }
+  .hud-stat b { font-size: 20px; }
+  .hud-btn { min-width: 56px; padding-inline: 8px; }
+}
+@media (max-height: 500px) {
+  :root { --key-h: 40px; --key-font: 18px; --choice-h: 48px; }
+  .hud { padding-block: 4px; }
+}
+@media (hover: hover) and (pointer: fine) and (min-height: 720px) {
+  :root { --key-h: 50px; --key-font: 22px; --choice-h: 64px; }
+}

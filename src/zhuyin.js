@@ -1,0 +1,303 @@
+/**
+ * 注音符號表、設定畫面注音鍵盤的大千排列、正規化與音節檢查。
+ * 純邏輯模組：不碰 DOM，可以直接用 node:test 測試。
+ */
+
+export const INITIALS = Object.freeze(Array.from('ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ'));
+export const MEDIALS = Object.freeze(Array.from('ㄧㄨㄩ'));
+export const FINALS = Object.freeze(Array.from('ㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ'));
+
+export const TONE2 = '\u02CA'; // ˊ
+export const TONE3 = '\u02C7'; // ˇ
+export const TONE4 = '\u02CB'; // ˋ
+export const NEUTRAL_TONE = '\u02D9'; // ˙
+export const FIRST_TONE = '\u02C9'; // ˉ（一聲，比對時忽略）
+export const TONE_MARKS = Object.freeze([TONE2, TONE3, TONE4, NEUTRAL_TONE]);
+
+/** 聲調鍵的中文名稱（畫面鍵盤與無障礙標籤用）。 */
+export const TONE_NAMES = Object.freeze({
+  [TONE2]: '二聲',
+  [TONE3]: '三聲',
+  [TONE4]: '四聲',
+  [NEUTRAL_TONE]: '輕聲',
+});
+
+const TONE_SET = new Set(TONE_MARKS);
+const RANK = new Map([
+  ...INITIALS.map((c) => [c, 0]),
+  ...MEDIALS.map((c) => [c, 1]),
+  ...FINALS.map((c) => [c, 2]),
+]);
+/** 可以單獨成為一個音的聲母（空韻）。 */
+const BARE_INITIALS = new Set(Array.from('ㄓㄔㄕㄖㄗㄘㄙ'));
+const PALATALS = new Set(Array.from('ㄐㄑㄒ'));
+const FRONT_MEDIALS = new Set(['ㄧ', 'ㄩ']);
+
+/** 注音字母（U+3105–U+3129，不含聲調）。 */
+export function isLetter(ch) {
+  return RANK.has(ch);
+}
+
+export function isToneMark(ch) {
+  return TONE_SET.has(ch);
+}
+
+// ---------------------------------------------------------------------------
+// 大千排列（設定畫面的注音鍵盤）
+
+export const DAQIAN_ROWS = Object.freeze(
+  [
+    `ㄅㄉ${TONE3}${TONE4}ㄓ${TONE2}${NEUTRAL_TONE}ㄚㄞㄢㄦ`,
+    'ㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣ',
+    'ㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤ',
+    'ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ',
+  ].map((row) => Object.freeze(Array.from(row))),
+);
+
+// ---------------------------------------------------------------------------
+// 正規化
+
+const LOOKALIKES = new Map([
+  ['\u4E00', 'ㄧ'], // 國字「一」→ 注音 ㄧ
+  ['\u2F00', 'ㄧ'], // 康熙部首「⼀」（從 PDF 複製的「一」）
+  ['\u00B4', TONE2], // ´
+  ['\u0301', TONE2], // 組合用尖音符
+  ['\u02B9', TONE2], // ʹ
+  ['\u2032', TONE2], // ′
+  ['\u0060', TONE4], // `
+  ['\uFF40', TONE4], // ｀
+  ['\u0300', TONE4], // 組合用抑音符
+  ['\u030C', TONE3], // 組合用抑揚符
+  ['\u00B7', NEUTRAL_TONE], // ·
+  ['\u30FB', NEUTRAL_TONE], // ・
+  ['\u2022', NEUTRAL_TONE], // •
+  ['\uFF65', NEUTRAL_TONE], // ･
+  ['\u2027', NEUTRAL_TONE], // ‧
+  ['\u2219', NEUTRAL_TONE], // ∙
+  ['\u22C5', NEUTRAL_TONE], // ⋅
+  ['\u0307', NEUTRAL_TONE], // 組合用上點
+]);
+/** 一聲符號（ˉ ¯ 組合長音符 ￣）：比對時直接拿掉。 */
+const FIRST_TONE_LIKE = new Set([FIRST_TONE, '\u00AF', '\u0304', '\uFFE3']);
+/** 看不見的字元（零寬空格、零寬連接符、BOM…）：從網頁或文件複製文字時常常夾在中間。 */
+const INVISIBLE = new Set(['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF']);
+/** 一聲符號與看不見的字元：直接拿掉。 */
+const DROPPED = new Set([...FIRST_TONE_LIKE, ...INVISIBLE]);
+
+/** 是不是看不見的字元（兩個區都直接略過）。 */
+export function isInvisible(ch) {
+  return INVISIBLE.has(ch);
+}
+const SPACE_RE = /\s/u;
+
+/**
+ * 逐字替換相似字元（一→ㄧ、各種聲調替代符號），拿掉一聲符號，
+ * 所有空白（含全形空白）變成單一半形空格並去頭尾。不改變字的順序。
+ * firstToneBreaks 為 true 時，一聲符號換成空格（音節分界）而不是直接拿掉：
+ * 一聲符號一定是一個音節的結尾，後面的 ˙ 只能屬於下一個音節。
+ */
+export function mapChars(str, { firstToneBreaks = false } = {}) {
+  let out = '';
+  for (const ch of String(str ?? '')) {
+    if (firstToneBreaks && FIRST_TONE_LIKE.has(ch)) {
+      out += ' ';
+      continue;
+    }
+    if (DROPPED.has(ch)) continue;
+    if (SPACE_RE.test(ch)) {
+      out += ' ';
+      continue;
+    }
+    out += LOOKALIKES.get(ch) ?? ch;
+  }
+  return out.replace(/ {2,}/g, ' ').trim();
+}
+
+/**
+ * 把已替換過的字串切成音節：[聲母]?[介音]?[韻母]?[聲調]?。
+ * 空格一定是音節分界；沒有空格時用「聲母 < 介音 < 韻母」的順序貪婪切分。
+ * 輕聲 ˙ 可以寫在音節前或後：出現在字串開頭、空格後或已有聲調的音節後時，視為下一個音節的前置輕聲；
+ * 緊接在沒有聲調的音節後面時，視為該音節的輕聲——除非後面沒有空格、緊接著另一個沒有聲調的音節
+ * （例如 ㄇㄚ˙ㄇㄚ）：這時照課本的寫法（˙ 寫在音節前面）算後面那個音節的輕聲（ㄇㄚ ㄇㄚ˙）。
+ * 每個音節會記下分界是不是猜的（guessed：沒有空格也沒有聲調，只因為順序切開）、
+ * ˙ 是不是從前一個音節移過來的（movedNeutral），讓 chunkIssues() 提醒。
+ */
+function segment(mapped) {
+  const out = [];
+  let cur = null;
+  let pre = false;
+  const close = () => {
+    if (cur) out.push(cur);
+    cur = null;
+  };
+  for (const chunk of mapped.split(' ')) {
+    const chunkStart = out.length;
+    for (const ch of chunk) {
+      if (RANK.has(ch)) {
+        const rank = RANK.get(ch);
+        const untoned = Boolean(cur && !cur.other && cur.body && cur.tones.length === 0);
+        if (untoned && rank > cur.rank) {
+          cur.body += ch;
+          cur.rank = rank;
+        } else {
+          close();
+          cur = { pre, body: ch, rank, tones: [], other: false, guessed: untoned };
+          pre = false;
+        }
+      } else if (TONE_SET.has(ch)) {
+        if (ch === NEUTRAL_TONE) {
+          if (cur && !cur.other && cur.body && cur.tones.length === 0 && !cur.pre) {
+            cur.tones.push(ch);
+            cur.postNeutral = true;
+          } else {
+            close();
+            if (pre) out.push({ pre: true, body: '', rank: -1, tones: [], other: false });
+            pre = true;
+          }
+        } else if (cur && !cur.other && cur.body) {
+          cur.tones.push(ch); // 第二個聲調也收進來，之後由 syllableIssues() 警告
+        } else {
+          close();
+          out.push({ pre, body: '', rank: -1, tones: [ch], other: false });
+          pre = false;
+        }
+      } else {
+        close();
+        out.push({ pre: false, body: ch, rank: -1, tones: [], other: true });
+      }
+    }
+    close();
+    // 同一段（沒有空格）裡「沒有聲調的音節 ˙ 沒有聲調的音節」：˙ 移到後面那個音節。
+    for (let i = chunkStart; i < out.length - 1; i += 1) {
+      const a = out[i];
+      const b = out[i + 1];
+      if (a.postNeutral && a.tones.length === 1 && !b.other && b.body && b.tones.length === 0 && !b.pre) {
+        a.tones = [];
+        a.postNeutral = false;
+        b.pre = true;
+        b.movedNeutral = true;
+      }
+    }
+  }
+  if (pre) out.push({ pre: true, body: '', rank: -1, tones: [], other: false });
+  return out;
+}
+
+/** 音節的標準寫法：輕聲一律放在音節後面。 */
+function canonical(s) {
+  return s.body + s.tones.join('') + (s.pre ? NEUTRAL_TONE : '');
+}
+
+/** 切音節用的替換：一聲符號當成音節分界。 */
+const mapForSegment = (str) => mapChars(str, { firstToneBreaks: true });
+
+/** 切成標準音節字串陣列，例如 '˙ㄉㄜ' → ['ㄉㄜ˙']、'ㄏㄨㄛˇㄔㄜ' → ['ㄏㄨㄛˇ', 'ㄔㄜ']、'ㄇㄚˉ˙ㄇㄚ' → ['ㄇㄚ', 'ㄇㄚ˙']。 */
+export function splitSyllables(str) {
+  return segment(mapForSegment(str)).map(canonical);
+}
+
+/**
+ * 正規化注音：替換相似字元、拿掉一聲、輕聲移到音節後。
+ * 預設回傳比對用字串（沒有空格）；keepSpaces 為 true 時以空格分隔音節（顯示用）。
+ */
+export function normalize(str, { keepSpaces = false } = {}) {
+  return splitSyllables(str).join(keepSpaces ? ' ' : '');
+}
+
+function syllableIssues(s) {
+  const text = canonical(s);
+  if (s.other) return [];
+  if (!s.body) return [`「${text}」前面沒有注音`];
+  const issues = [];
+  if (s.tones.length + (s.pre ? 1 : 0) > 1) issues.push(`「${text}」有兩個聲調`);
+  const letters = Array.from(s.body);
+  const [first, second] = letters;
+  if (letters.length === 1 && RANK.get(first) === 0 && !BARE_INITIALS.has(first)) {
+    issues.push(`「${first}」通常不會單獨成為一個音`);
+  }
+  if (letters.length > 1 && PALATALS.has(first) && !FRONT_MEDIALS.has(second)) {
+    issues.push(`「${s.body}」：「${first}」後面通常要接「ㄧ」或「ㄩ」`);
+  }
+  if (letters.length > 1 && BARE_INITIALS.has(first) && FRONT_MEDIALS.has(second)) {
+    issues.push(`「${s.body}」：「${first}」後面不會接「${second}」`);
+  }
+  if (letters.length > 1 && letters.includes('ㄦ')) issues.push(`「${s.body}」：「ㄦ」通常單獨成為一個音`);
+  return issues;
+}
+
+/**
+ * 沒有空格時切音節要用猜的，猜錯的機會大的地方給提醒：
+ * - 沒有聲調的音節後面接著沒有聲母的音節（ㄍㄚㄨ → ㄍㄚ ㄨ），常常是介音和韻母寫反了（ㄍㄨㄚ）；
+ *   後面單獨的 ㄦ（兒化，ㄏㄨㄚㄦ）不算。
+ * - ˙ 夾在兩個沒有聲調的音節中間（ㄇㄚ˙ㄇㄚ），不確定屬於哪一個。
+ */
+function chunkIssues(segs) {
+  const issues = [];
+  segs.forEach((b, i) => {
+    const a = segs[i - 1];
+    if (!a) return;
+    const pair = `${canonical(a)} ${canonical(b)}`;
+    if (b.guessed && RANK.get(b.body[0]) > 0 && b.body !== 'ㄦ') {
+      issues.push(`「${canonical(a)}${canonical(b)}」會分成「${pair}」兩個音節；如果是一個音，請檢查符號的順序，如果是兩個音節，請用空格分開`);
+    }
+    if (b.movedNeutral) {
+      const written = `${a.body}${NEUTRAL_TONE}${b.body}`;
+      issues.push(`「${written}」的「${NEUTRAL_TONE}」可能屬於前面或後面的音節，現在當成「${pair}」；如果是「${a.body}${NEUTRAL_TONE} ${b.body}」，請用空格分開音節`);
+    }
+  });
+  return issues;
+}
+
+function segmentIssues(segs) {
+  return [...segs.flatMap(syllableIssues), ...chunkIssues(segs)];
+}
+
+/**
+ * 音節合理性檢查（不會擋住開始，只給黃色提醒）。
+ * 傳入一段注音，回傳每個看起來怪怪的地方的說明；空陣列表示沒問題。
+ */
+export function checkSyllables(str) {
+  return segmentIssues(segment(mapForSegment(str)));
+}
+
+// ---------------------------------------------------------------------------
+// 檢查一段注音（設定畫面的掉方塊區用）
+
+const VISIBLE_RE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/** 看得見的字元照原樣顯示，看不見的顯示成 U+XXXX。 */
+export function showChar(ch) {
+  return VISIBLE_RE.test(ch) ? ch : `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+/**
+ * 解析一段注音：替換相似字元（一→ㄧ、聲調替代符號）、切音節。
+ * 回傳 { syllables, error, warnings }：syllables 是標準寫法（輕聲在後）的音節；
+ * error 不是 null 時這段注音不能用（有不是注音的字元、沒有注音、只有聲調、有音節沒有注音、一個音節兩個聲調）；
+ * warnings 是看起來怪怪、但仍然可以用的地方（黃色提醒）。
+ */
+export function analyzeZhuyin(str) {
+  const mapped = mapForSegment(str);
+  const fail = (error) => ({ syllables: [], error, warnings: [] });
+  const bad = [...new Set(Array.from(mapped).filter((ch) => ch !== ' ' && !RANK.has(ch) && !TONE_SET.has(ch)))];
+  if (bad.length) return fail(`有不是注音的字元：${bad.map((ch) => `「${showChar(ch)}」`).join('')}`);
+  const compact = mapped.replace(/ /g, '');
+  if (!compact) return fail('沒有注音');
+  if (!Array.from(compact).some((ch) => RANK.has(ch))) return fail('只有聲調符號，沒有注音');
+  const segs = segment(mapped);
+  const empty = segs.find((s) => !s.other && !s.body);
+  if (empty) return fail(`「${canonical(empty)}」前面沒有注音`);
+  // 一個音節兩個聲調（ㄏㄤˊˋ、˙ㄉㄜˊ）：注音表裡沒有這種讀音，永遠對不到國字。
+  const doubled = segs.find((s) => s.tones.length + (s.pre ? 1 : 0) > 1);
+  if (doubled) {
+    const written = (doubled.pre ? NEUTRAL_TONE : '') + doubled.body + doubled.tones.join('');
+    return fail(`「${written}」有兩個聲調，一個音節只能有一個聲調`);
+  }
+  return { syllables: segs.map(canonical), error: null, warnings: segmentIssues(segs) };
+}
+
+/** 標準寫法（輕聲在後）換成教育部的寫法（輕聲在前）：'ㄉㄜ˙' → '˙ㄉㄜ'。顯示用。 */
+export function moeStyle(syllable) {
+  const s = String(syllable ?? '');
+  return s.length > 1 && s.endsWith(NEUTRAL_TONE) ? NEUTRAL_TONE + s.slice(0, -1) : s;
+}

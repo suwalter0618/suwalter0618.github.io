@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="zhuyin-drop-state" content="local">
+  <meta name="zhuyin-drop-cache" content="">
+  <meta name="description" content="注音方塊雨：看方塊上的注音，選出對的國字，讓方塊飛走！">
+  <title>注音方塊雨</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/boot.js"></script>
+</head>
+<body class="booting">
+  <noscript><p class="noscript">注音方塊雨需要開啟 JavaScript 才能玩。</p></noscript>
+
+  <main id="setup-screen" class="screen setup-screen">
+    <header class="setup-header">
+      <h1>注音方塊雨</h1>
+      <p class="tagline">看方塊上的注音，選出對的國字，讓方塊在掉到底之前飛走！</p>
+    </header>
+    <p id="boot-note" class="boot-note" role="status">
+      遊戲沒有載入。請在遊戲資料夾執行 run.sh（Windows：雙擊 run.bat），再用瀏覽器打開它印出的網址
+      （通常是 localhost:8766）；直接打開 index.html 不能玩。
+      剛換成新版的話，請按 Ctrl+Shift+R（Mac：Cmd+Shift+R）重新整理。
+    </p>
+
+    <section class="card" aria-labelledby="zhuyin-label">
+      <label id="zhuyin-label" class="field-title" for="zhuyin">掉方塊區（注音）</label>
+      <textarea id="zhuyin" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="zhuyin-help"></textarea>
+      <p id="zhuyin-help" class="help">
+        每一組注音是一種方塊，用逗號（，）、頓號（、）、分號或換行分開；一組可以有好幾個音節，音節之間的空格可以省略（ㄏㄨㄛˇㄔㄜ），但一聲的音節後面接沒有聲母的音節時要留空格（吃完 是 ㄔ ㄨㄢˊ，連在一起的 ㄔㄨㄢˊ 是 船）。
+        方塊的答案是玩家選擇區裡讀音對得上的國字。要指定答案就寫「注音=國字」，例如「ㄛ=噢」「ㄏㄨㄛˇ ㄔㄜ=火車」。
+      </p>
+      <label class="switch">
+        <input type="checkbox" id="osk-toggle">
+        <span>用畫面鍵盤輸入注音（打國字時請關掉）</span>
+      </label>
+      <div id="setup-keyboard" class="keyboard setup-keyboard" hidden></div>
+      <ul id="zhuyin-errors" class="msg-list msg-errors" aria-live="polite" hidden></ul>
+      <ul id="zhuyin-warnings" class="msg-list msg-warnings" aria-live="polite" hidden></ul>
+      <div class="field-title small">預覽：每一組注音和它的答案</div>
+      <div id="group-chips" class="chips"></div>
+    </section>
+
+    <section class="card" aria-labelledby="options-label">
+      <label id="options-label" class="field-title" for="options">玩家選擇區（國字）</label>
+      <textarea id="options" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="options-help"></textarea>
+      <p id="options-help" class="help">
+        每一組國字是一個選項按鈕，分開的方法和上面一樣（最多 40 個）。讀音對不上任何一組注音的是「干擾選項」，選了算選錯。
+      </p>
+      <ul id="options-errors" class="msg-list msg-errors" aria-live="polite" hidden></ul>
+      <ul id="options-warnings" class="msg-list msg-warnings" aria-live="polite" hidden></ul>
+      <div class="field-title small">預覽：選項</div>
+      <div id="option-chips" class="chips"></div>
+    </section>
+
+    <section class="card settings" aria-label="設定">
+      <div class="setting">
+        <label for="fall-time">落下時間</label>
+        <div class="range-row">
+          <input type="range" id="fall-time" min="3" max="30" step="0.5" aria-describedby="fall-time-note">
+          <output id="fall-time-value" for="fall-time">12 秒</output>
+        </div>
+        <p id="fall-time-note" class="note">方塊從最上面掉到底的時間；每 6 秒出現一個方塊</p>
+      </div>
+      <div class="setting">
+        <label for="total">方塊總數</label>
+        <div class="total-row">
+          <input type="number" id="total" min="1" max="99" step="1" inputmode="numeric">
+          <span id="total-note" class="note"></span>
+          <button type="button" id="total-auto" class="small-btn">自動</button>
+        </div>
+      </div>
+      <fieldset class="setting">
+        <legend>選項順序</legend>
+        <div class="segmented">
+          <label><input type="radio" name="option-order" value="fixed"><span>固定</span></label>
+          <label><input type="radio" name="option-order" value="shuffle"><span>每局打亂</span></label>
+        </div>
+      </fieldset>
+      <label class="switch setting">
+        <input type="checkbox" id="sound">
+        <span>音效</span>
+      </label>
+    </section>
+
+    <div class="start-row">
+      <button type="button" id="start" class="primary start-btn">開始</button>
+      <p id="start-note" class="note" aria-live="polite"></p>
+      <p id="sync-note" class="note sync-note" aria-live="polite" hidden></p>
+    </div>
+
+    <footer class="setup-footer">
+      <button type="button" id="sources-btn" class="link-btn" aria-expanded="false" aria-controls="sources-panel">資料來源</button>
+    </footer>
+    <section id="sources-panel" class="card sources-panel" aria-labelledby="sources-title" hidden>
+      <h2 id="sources-title" class="field-title" tabindex="-1">資料來源</h2>
+      <p>
+        注音資料：全字庫（數位發展部），依「政府資料開放授權條款－第1版」使用（<span class="url">https://data.gov.tw/license</span>），版本 20260805。
+        來源出處：數位發展部，CNS11643中文標準交換碼全字庫網站，<span class="url">https://www.cns11643.gov.tw</span>。
+      </p>
+      <p>
+        讀音篩選與排序參考：中華民國教育部（Ministry of Education, R.O.C.）。
+        《國語辭典簡編本》（版本編號：2014_20260929）<span class="url">http://dict.concised.moe.edu.tw/</span>；
+        《重編國語辭典修訂本》（版本編號：2015_20260929）<span class="url">http://dict.revised.moe.edu.tw/</span>；
+        《國語小字典》（版本編號：2019_20260929）<span class="url">http://dict.mini.moe.edu.tw/</span>；
+        CC BY-ND 3.0 TW。
+      </p>
+      <p class="note">讀音取自全字庫；教育部的辭典用來挑選標準讀音和決定順序（少數全字庫沒有的標準讀音改用辭典的讀音）。這個遊戲不會連到上面的網址。</p>
+      <div><button type="button" id="sources-close" class="small-btn">關閉</button></div>
+    </section>
+
+    <div id="choose-overlay" class="choose-overlay" role="dialog" aria-modal="true" aria-labelledby="choose-title" aria-describedby="choose-why" hidden>
+      <div id="choose-card" class="choose-card" tabindex="-1">
+        <h2 id="choose-title" class="choose-title"></h2>
+        <p id="choose-why" class="note"></p>
+        <div class="choose-versions">
+          <section class="choose-version" aria-labelledby="choose-mine-title">
+            <h3 id="choose-mine-title" class="choose-version-title">這個瀏覽器的</h3>
+            <dl id="choose-mine" class="choose-list"></dl>
+            <button type="button" id="choose-mine-btn" class="choose-btn">用這個瀏覽器的</button>
+          </section>
+          <section class="choose-version" aria-labelledby="choose-file-title">
+            <h3 id="choose-file-title" class="choose-version-title">遊戲資料夾的存檔（別的瀏覽器現在用的）</h3>
+            <dl id="choose-file" class="choose-list"></dl>
+            <button type="button" id="choose-file-btn" class="choose-btn">用遊戲資料夾的</button>
+          </section>
+        </div>
+        <p class="note">選了以後，這台電腦的每個瀏覽器都用那一份，另一份不再用（要留下的字可以先從上面複製）。還沒選以前兩份都留著，下次打開也會再問。</p>
+      </div>
+    </div>
+  </main>
+
+  <section id="game-screen" class="screen game-screen" hidden aria-label="遊戲">
+    <header class="hud">
+      <div class="hud-stat"><span class="hud-label">剩餘</span><b id="hud-remaining">0</b></div>
+      <div class="hud-stat"><span class="hud-label">答對</span><b id="hud-correct">0</b></div>
+      <div class="hud-stat"><span class="hud-label">漏掉</span><b id="hud-missed">0</b></div>
+      <div class="hud-stat"><span class="hud-label">選錯</span><b id="hud-wrong">0</b></div>
+      <button type="button" id="pause-btn" class="hud-btn" aria-pressed="false">暫停</button>
+    </header>
+    <div class="play-area">
+      <div id="board-wrap" class="board-wrap">
+        <div id="board" class="board" role="img" aria-label="方塊區"></div>
+      </div>
+      <div class="controls">
+        <div id="choices" class="choices" role="group" aria-label="選出方塊上注音的國字"></div>
+      </div>
+    </div>
+
+    <div id="pause-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="overlay-card">
+        <h2 id="pause-title">暫停中</h2>
+        <p class="note">按「繼續」、Esc 或 P 回到遊戲</p>
+        <div class="overlay-actions">
+          <button type="button" id="resume-btn" class="primary">繼續</button>
+          <button type="button" id="pause-setup-btn">回到設定</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="end-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+      <div class="overlay-card">
+        <h2 id="end-title"></h2>
+        <dl class="end-stats">
+          <div><dt>答對</dt><dd id="end-correct">0</dd></div>
+          <div><dt>漏掉</dt><dd id="end-missed">0</dd></div>
+          <div><dt>選錯</dt><dd id="end-wrong">0</dd></div>
+          <div><dt>正確率</dt><dd id="end-accuracy">0%</dd></div>
+        </dl>
+        <div class="overlay-actions">
+          <button type="button" id="again-btn" class="primary">再玩一次</button>
+          <button type="button" id="end-setup-btn">回到設定</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
